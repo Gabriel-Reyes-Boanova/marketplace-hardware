@@ -10,6 +10,7 @@ import com.gabriel.marketplace.exception.ProductNotFindException;
 import com.gabriel.marketplace.exception.UserExistsException;
 import com.gabriel.marketplace.repository.AppUserRepository;
 import com.gabriel.marketplace.repository.CategoryRepository;
+import com.gabriel.marketplace.repository.ExternalProductRepository;
 import com.gabriel.marketplace.repository.StoreProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
