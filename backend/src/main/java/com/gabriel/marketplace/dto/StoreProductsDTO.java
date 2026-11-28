@@ -1,5 +1,9 @@
 package com.gabriel.marketplace.dto;
 
+import com.gabriel.marketplace.entity.AppUser;
+import com.gabriel.marketplace.entity.Category;
+import com.gabriel.marketplace.entity.ExternalProduct;
+
 import java.math.BigDecimal;
 import java.util.UUID;
 
@@ -7,16 +11,19 @@ public class StoreProductsDTO {
 
     private StoreProductsDTO(){}
 
-    record StoreProductRequest(
+    public record StoreProductRequest(
         String title,
         String description,
-        String category,
+        Category category,
         BigDecimal price,
+        String imageUrl,
+        AppUser seller,
+        ExternalProduct externalProduct,
         Integer quantity
     ){}
 
-    record StoreProductResponse(
-            UUID id,
+    public record StoreProductResponse(
+        UUID id,
         String title,
         String description,
         String category,
