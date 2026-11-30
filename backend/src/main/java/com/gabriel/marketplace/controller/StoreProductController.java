@@ -1,55 +1,49 @@
 package com.gabriel.marketplace.controller;
 
+import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductRequest;
+import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductResponse;
 import com.gabriel.marketplace.service.StoreProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import com.gabriel.marketplace.dto.StoreProductsDTO.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
 import java.util.List;
-import java.util.UUID;
 
 @RestController
+@RequestMapping("/api/products")
 @RequiredArgsConstructor
-@RequestMapping("/store")
 public class StoreProductController {
-
     private final StoreProductService service;
 
     @GetMapping
-    public ResponseEntity<List<StoreProductResponse>> findAllStoreProducts(){
-        return ResponseEntity.ok(service.findAllProducts());
+    public List<StoreProductResponse> findAll(@RequestParam(required = false) Long sellerId) {
+        return sellerId == null ? service.findAll() : service.findBySeller(sellerId);
     }
 
-    @GetMapping("/{title}")
-    public ResponseEntity<StoreProductResponse> findProductByTitle(@PathVariable String title){
-        return ResponseEntity.ok(service.findProductByTitle(title));
-    }
-
-    @GetMapping("/{category}")
-    public ResponseEntity<List<StoreProductResponse>> findProductsByCategory(@PathVariable String category){
-        return ResponseEntity.ok(service.findAllProductsByCategory(category));
+    @GetMapping("/{id}")
+    public StoreProductResponse findById(@PathVariable Long id) {
+        return service.findById(id);
     }
 
     @PostMapping
-    public ResponseEntity<StoreProductResponse> createProduct(@Valid @RequestBody StoreProductRequest request){
-        StoreProductResponse created = service.createProduct(request);
-
-        URI location = ServletUriComponentsBuilder.fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(created.id())
-                .toUri();
-
-        return ResponseEntity.created(location).body(created);
+    public ResponseEntity<StoreProductResponse> create(@Valid @RequestBody StoreProductRequest request) {
+        StoreProductResponse product = service.create(request);
+        URI location = ServletUriComponentsBuilder.fromCurrentRequest().path("/{id}")
+                .buildAndExpand(product.id()).toUri();
+        return ResponseEntity.created(location).body(product);
     }
 
-    @DeleteMapping("/{title}")
-    @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteProduct(@PathVariable String title) {
-        service.deleteByTitle(title);
+    @PutMapping("/{id}")
+    public StoreProductResponse update(@PathVariable Long id, @Valid @RequestBody StoreProductRequest request) {
+        return service.update(id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> deactivate(@PathVariable Long id) {
+        service.deactivate(id);
+        return ResponseEntity.noContent().build();
     }
 }

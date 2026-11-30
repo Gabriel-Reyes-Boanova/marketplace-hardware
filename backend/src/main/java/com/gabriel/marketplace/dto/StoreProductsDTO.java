@@ -1,37 +1,35 @@
 package com.gabriel.marketplace.dto;
 
-import com.gabriel.marketplace.entity.AppUser;
-import com.gabriel.marketplace.entity.Category;
-import com.gabriel.marketplace.entity.ExternalProduct;
+import jakarta.validation.constraints.*;
 
 import java.math.BigDecimal;
-import java.util.UUID;
+import java.time.OffsetDateTime;
 
-public class StoreProductsDTO {
-
-    private StoreProductsDTO(){}
+public final class StoreProductsDTO {
+    private StoreProductsDTO() {}
 
     public record StoreProductRequest(
-        String title,
-        String description,
-        Category category,
-        BigDecimal price,
-        String imageUrl,
-        AppUser seller,
-        ExternalProduct externalProduct,
-        Integer quantity
-    ){}
+            @NotNull @Positive Long sellerId,
+            Long externalProductId,
+            @NotBlank @Size(max = 200) String title,
+            String description,
+            String imageUrl,
+            @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @NotNull @Min(0) Integer stockQuantity
+    ) {}
 
     public record StoreProductResponse(
-        UUID id,
-        String title,
-        String description,
-        String category,
-        BigDecimal price,
-        Integer quantity,
-        String imageUrl,
-        String sellerName,
-        String sellerEmail,
-        Boolean active
-    ){}
+            Long id,
+            Long sellerId,
+            String sellerName,
+            Long externalProductId,
+            String title,
+            String description,
+            String imageUrl,
+            BigDecimal price,
+            Integer stockQuantity,
+            Boolean active,
+            OffsetDateTime createdAt,
+            OffsetDateTime updatedAt
+    ) {}
 }

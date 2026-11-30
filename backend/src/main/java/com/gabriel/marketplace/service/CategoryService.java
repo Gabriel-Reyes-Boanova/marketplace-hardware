@@ -1,116 +1,68 @@
 package com.gabriel.marketplace.service;
 
+import com.gabriel.marketplace.dto.CategoryDTO.CategoryRequest;
+import com.gabriel.marketplace.dto.CategoryDTO.CategoryResponse;
 import com.gabriel.marketplace.entity.Category;
-import com.gabriel.marketplace.exception.CategoryNotFindException;
+import com.gabriel.marketplace.exception.DuplicateResourceException;
+import com.gabriel.marketplace.exception.ResourceNotFoundException;
 import com.gabriel.marketplace.repository.CategoryRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-
-import com.gabriel.marketplace.dto.CategoryDTO.*;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
 @Service
 @RequiredArgsConstructor
 public class CategoryService {
-
     private final CategoryRepository repository;
 
-    public List<CategoryResponse> findAllCategories() {
-        return repository.findAll()
-                .stream()
-                .map(this::convertResponse)
-                .toList();
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> findAll() {
+        return repository.findAll().stream().map(this::toResponse).toList();
     }
 
-    public CategoryResponse findCategoryByTitle(String title) {
-
-        if (title == null || title.isBlank()) {
-            throw new IllegalArgumentException(
-                    "O título não pode estar vazio"
-            );
-        }
-
-        Category category = repository.findByTitle(
-                title.trim().toLowerCase()
-        ).orElseThrow(() -> new CategoryNotFindException(
-                "A categoria não foi encontrada"
-        ));
-
-        return convertResponse(category);
+    @Transactional(readOnly = true)
+    public CategoryResponse findById(Long id) {
+        return toResponse(getCategory(id));
     }
 
-    public CategoryResponse createCategory(CategoryRequest request) {
-
-        if (request == null) {
-            throw new IllegalArgumentException(
-                    "Não foi enviada nenhuma categoria"
-            );
+    @Transactional
+    public CategoryResponse create(CategoryRequest request) {
+        String name = request.name().trim();
+        if (repository.existsByNameIgnoreCase(name)) {
+            throw new DuplicateResourceException("Já existe uma categoria com esse nome.");
         }
-
-        if(repository.existsByTitle(request.title().trim().toLowerCase())){
-            throw new IllegalArgumentException(
-                    "Já existe uma categoria com esse título"
-            );
-        }
-
-        Category category = convertCategory(request);
-
-        Category categorySaved = repository.save(category);
-
-        return convertResponse(categorySaved);
+        return toResponse(repository.save(Category.builder()
+                .name(name)
+                .description(request.description())
+                .build()));
     }
 
-    public void deleteCategory(String title){
-        if(title.isBlank()){
-            throw new IllegalArgumentException("O título não pode estar vazio");
+    @Transactional
+    public CategoryResponse update(Long id, CategoryRequest request) {
+        Category category = getCategory(id);
+        String name = request.name().trim();
+        if (repository.existsByNameIgnoreCase(name)
+                && !category.getName().equalsIgnoreCase(name)) {
+            throw new DuplicateResourceException("Já existe uma categoria com esse nome.");
         }
-
-        if(!repository.existsByTitle(title)){
-            throw new CategoryNotFindException("A categoria não foi encontrada");
-        }
-
-        repository.deleteByTitle(title);
+        category.update(name, request.description());
+        return toResponse(category);
     }
 
-    public CategoryResponse updateCategory(String title, CategoryRequest request) {
-        if (title == null || title.isBlank()) {
-            throw new IllegalArgumentException(
-                    "O título não pode estar vazio"
-            );
-        }
-
-        if (request == null) {
-            throw new IllegalArgumentException(
-                    "Não foi enviada nenhuma categoria"
-            );
-        }
-
-        Category category = repository.findByTitle(title.trim().toLowerCase())
-                .orElseThrow(() -> new CategoryNotFindException(
-                        "A categoria não foi encontrada"
-                ));
-
-        category.setTitle(request.title());
-        category.setDescription(request.description());
-
-        Category updatedCategory = repository.save(category);
-
-        return convertResponse(updatedCategory);
+    @Transactional
+    public void delete(Long id) {
+        repository.delete(getCategory(id));
     }
 
-    private Category convertCategory(CategoryRequest request){
-        return Category.builder()
-                .title(request.title())
-                .description(request.description()).build();
+    private Category getCategory(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Categoria não encontrada: " + id));
     }
 
-    private CategoryResponse convertResponse(Category category) {
-        return CategoryResponse.builder()
-                .id(category.getId())
-                .title(category.getTitle())
-                .description(category.getDescription())
-                .createdAt(category.getCreatedAt())
-                .build();
+    private CategoryResponse toResponse(Category category) {
+        return new CategoryResponse(category.getId(), category.getName(), category.getDescription(),
+                category.getCreatedAt(), category.getUpdatedAt());
     }
 }

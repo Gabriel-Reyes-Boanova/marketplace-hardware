@@ -11,7 +11,6 @@ import org.springframework.security.core.userdetails.UserDetails;
 
 import java.util.Collection;
 import java.util.List;
-import java.util.UUID;
 
 @Entity
 @Table(name = "app_user")
@@ -19,14 +18,13 @@ import java.util.UUID;
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-
-public class AppUser extends Auditable implements UserDetails {
+public class AppUser extends CreatedAt implements UserDetails {
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @NotBlank
-    @Column(nullable = false,  length = 120)
+    @Column(nullable = false, length = 120)
     private String name;
 
     @NotBlank
@@ -35,19 +33,32 @@ public class AppUser extends Auditable implements UserDetails {
     private String email;
 
     @NotBlank
-    @Column(name = "password",nullable = false, length = 255)
+    @Column(name = "password_hash", nullable = false, length = 255)
     private String passwordHash;
 
     @Enumerated(EnumType.STRING)
     @NotNull
-    private Role roles;
+    @Column(nullable = false, length = 20)
+    private Role role;
 
     @Builder.Default
+    @Column(nullable = false)
     private boolean active = true;
+
+    public void deactivate() {
+        this.active = false;
+    }
+
+    public void update(String name, String email, String passwordHash, Role role) {
+        this.name = name;
+        this.email = email;
+        this.passwordHash = passwordHash;
+        this.role = role;
+    }
 
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of(new SimpleGrantedAuthority("ROLE_" + roles.getDescription()));
+        return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));
     }
 
     @Override

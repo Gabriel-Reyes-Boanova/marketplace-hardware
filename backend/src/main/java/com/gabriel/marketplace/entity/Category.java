@@ -4,10 +4,6 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import lombok.*;
 
-import java.util.List;
-import java.util.UUID;
-
-
 @Entity
 @Table(name = "category")
 @Getter
@@ -15,21 +11,19 @@ import java.util.UUID;
 @AllArgsConstructor
 @Builder
 public class Category extends Auditable {
-
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
-    @Setter
-    @NotBlank(message = "A categoria deve ter um título")
-    @Column(nullable = false, length = 120)
-    private String title;
+    @NotBlank
+    @Column(nullable = false, unique = true, length = 100)
+    private String name;
 
-    @Setter
-    @NotBlank(message = "A categoria deve ter uma descrição")
-    @Column(nullable = false, columnDefinition = "TEXT")
+    @Column(columnDefinition = "TEXT")
     private String description;
 
-    @OneToMany(mappedBy = "category")
-    private List<ExternalProduct> externalProducts;
+    public void update(String name, String description) {
+        this.name = name;
+        this.description = description;
+    }
 }
