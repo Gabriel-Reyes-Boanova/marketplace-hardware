@@ -2,11 +2,13 @@ package com.gabriel.marketplace.controller;
 
 import com.gabriel.marketplace.dto.AppUserDTO.CreateRequest;
 import com.gabriel.marketplace.dto.AppUserDTO.UserResponse;
+import com.gabriel.marketplace.entity.AppUser;
 import com.gabriel.marketplace.service.AppUserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -37,13 +39,23 @@ public class AppUserController {
     }
 
     @PutMapping("/{id}")
-    public UserResponse update(@PathVariable Long id, @Valid @RequestBody CreateRequest request) {
+    public UserResponse update(@PathVariable Long id, @Valid @RequestBody CreateRequest request,
+                               @AuthenticationPrincipal AppUser currentUser) {
+        preventSelfManagement(id, currentUser);
         return service.update(id, request);
     }
 
     @DeleteMapping("/{id}")
-    public ResponseEntity<Void> deactivate(@PathVariable Long id) {
+    public ResponseEntity<Void> deactivate(@PathVariable Long id,
+                                           @AuthenticationPrincipal AppUser currentUser) {
+        preventSelfManagement(id, currentUser);
         service.deactivate(id);
         return ResponseEntity.noContent().build();
+    }
+
+    private void preventSelfManagement(Long id, AppUser currentUser) {
+        if (id.equals(currentUser.getId())) {
+            throw new IllegalArgumentException("Não é permitido alterar ou desativar a própria conta.");
+        }
     }
 }
