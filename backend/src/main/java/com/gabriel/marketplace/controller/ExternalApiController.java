@@ -1,11 +1,17 @@
 package com.gabriel.marketplace.controller;
 
 import com.gabriel.marketplace.dto.ExternalProductDTO.DummyJsonProductResponse;
-import com.gabriel.marketplace.service.ApiRequestService;
+import com.gabriel.marketplace.dto.ExternalProductDTO.PublishCatalogProductRequest;
+import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductResponse;
+import com.gabriel.marketplace.service.CatalogPublishingService;
+import com.gabriel.marketplace.service.DummyJsonProductsService;
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
+import java.net.URI;
 import java.util.List;
 
 @RestController
@@ -13,17 +19,33 @@ import java.util.List;
 @RequiredArgsConstructor
 public class ExternalApiController {
 
-    private final ApiRequestService<DummyJsonProductResponse, Integer> service;
+    private final DummyJsonProductsService service;
+    private final CatalogPublishingService publishingService;
 
     @GetMapping
-    public ResponseEntity<List<DummyJsonProductResponse>> findAllProducts() {
-        return ResponseEntity.ok(service.findAll());
+    public List<DummyJsonProductResponse> findAllProducts(
+            @RequestParam(required = false) String category) {
+        return service.findByCategory(category);
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<DummyJsonProductResponse> findProductById(
-            @PathVariable Integer id
-    ) {
-        return ResponseEntity.ok(service.findById(id));
+    public DummyJsonProductResponse findProductById(@PathVariable Integer id) {
+        return service.findById(id);
+    }
+
+    @GetMapping("/categories")
+    public List<String> findCategories() {
+        return service.findCategories();
+    }
+
+    @PostMapping("/{id}/publish")
+    public ResponseEntity<StoreProductResponse> publishProduct(
+            @PathVariable Integer id,
+            @Valid @RequestBody PublishCatalogProductRequest request) {
+        StoreProductResponse product = publishingService.publish(id, request);
+        URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
+                .path("/api/products/{productId}")
+                .buildAndExpand(product.id()).toUri();
+        return ResponseEntity.created(location).body(product);
     }
 }

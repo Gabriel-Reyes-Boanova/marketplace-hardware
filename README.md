@@ -61,7 +61,9 @@ Os endpoints da aplicação usam o prefixo `/api`:
 - `/api/products`: produtos publicados pelos vendedores.
 - `/api/orders`: pedidos, criação e transição de status.
 - `/api/order-items`: consulta dos itens dos pedidos.
-- `/api/catalog/products`: consulta ao catálogo público DummyJSON.
+- `/api/catalog/products`: consulta ao catálogo público DummyJSON; aceita filtro `?category=...`.
+- `/api/catalog/products/categories`: categorias do catálogo DummyJSON.
+- `POST /api/catalog/products/{id}/publish`: importa um produto do catálogo e publica na loja.
 - `/api/status`: status da API.
 
 O painel React permite cadastrar usuários, categorias e produtos, criar pedidos e atualizar

@@ -2,6 +2,7 @@ package com.gabriel.marketplace.service;
 
 import com.gabriel.marketplace.dto.ExternalProductDTO.*;
 import org.springframework.stereotype.Service;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.web.client.RestClient;
 
 import java.util.List;
@@ -22,19 +23,33 @@ public class DummyJsonProductsService
     public List<DummyJsonProductResponse> findAll() {
 
         DummyJsonProductsResponse response = restClient.get()
-                .uri("/products")
+                .uri("/products?limit=0")
                 .retrieve()
                 .body(DummyJsonProductsResponse.class);
 
-        verifyDummyProductResponse(response);
+        return verifyAndGetProducts(response);
+    }
 
-        if (response.products() == null) {
-            throw new IllegalStateException(
-                    "A API externa não retornou a lista de produtos."
-            );
+    public List<DummyJsonProductResponse> findByCategory(String category) {
+        if (category == null || category.isBlank()) {
+            return findAll();
         }
+        DummyJsonProductsResponse response = restClient.get()
+                .uri("/products/category/{category}?limit=0", category)
+                .retrieve()
+                .body(DummyJsonProductsResponse.class);
+        return verifyAndGetProducts(response);
+    }
 
-        return response.products();
+    public List<String> findCategories() {
+        List<String> categories = restClient.get()
+                .uri("/products/category-list")
+                .retrieve()
+                .body(new ParameterizedTypeReference<List<String>>() {});
+        if (categories == null) {
+            throw new IllegalStateException("A API externa não retornou as categorias.");
+        }
+        return categories;
     }
 
     @Override
@@ -62,5 +77,13 @@ public class DummyJsonProductsService
                     "A API externa retornou uma resposta vazia."
             );
         }
+    }
+
+    private List<DummyJsonProductResponse> verifyAndGetProducts(DummyJsonProductsResponse response) {
+        verifyDummyProductResponse(response);
+        if (response.products() == null) {
+            throw new IllegalStateException("A API externa não retornou a lista de produtos.");
+        }
+        return response.products();
     }
 }

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 const navigation = [
   { id: 'products', label: 'Produtos' },
+  { id: 'dummyjson', label: 'Importar do DummyJSON' },
   { id: 'orders', label: 'Pedidos' },
   { id: 'categories', label: 'Categorias' },
   { id: 'external', label: 'Catálogo externo' },
@@ -32,6 +33,11 @@ const money = (amount) => new Intl.NumberFormat('pt-BR', {
 export default function App() {
   const [activeTab, setActiveTab] = useState('products')
   const [products, setProducts] = useState([])
+  const [catalogProducts, setCatalogProducts] = useState([])
+  const [catalogCategories, setCatalogCategories] = useState([])
+  const [catalogCategory, setCatalogCategory] = useState('')
+  const [selectedCatalogProduct, setSelectedCatalogProduct] = useState(null)
+  const [catalogLoading, setCatalogLoading] = useState(false)
   const [externalProducts, setExternalProducts] = useState([])
   const [categories, setCategories] = useState([])
   const [users, setUsers] = useState([])
@@ -67,6 +73,37 @@ export default function App() {
   useEffect(() => {
     loadData()
   }, [loadData])
+
+  useEffect(() => {
+    if (activeTab !== 'dummyjson') return
+
+    let cancelled = false
+    async function loadCatalog() {
+      setCatalogLoading(true)
+      setError('')
+      try {
+        const [categoryList, catalog] = await Promise.all([
+          catalogCategories.length
+            ? Promise.resolve(catalogCategories)
+            : api('/api/catalog/products/categories'),
+          api(`/api/catalog/products${catalogCategory ? `?category=${encodeURIComponent(catalogCategory)}` : ''}`),
+        ])
+        if (!cancelled) {
+          setCatalogCategories(categoryList)
+          setCatalogProducts(catalog)
+        }
+      } catch (requestError) {
+        if (!cancelled) setError(`Não foi possível carregar o catálogo DummyJSON: ${requestError.message}`)
+      } finally {
+        if (!cancelled) setCatalogLoading(false)
+      }
+    }
+
+    loadCatalog()
+    return () => {
+      cancelled = true
+    }
+  }, [activeTab, catalogCategory])
 
   const sellers = useMemo(() => users.filter((user) => user.active && ['SELLER', 'ADMIN'].includes(user.role)), [users])
   const customers = useMemo(() => users.filter((user) => user.active && user.role === 'CUSTOMER'), [users])
@@ -111,6 +148,29 @@ export default function App() {
       await loadData()
     } catch (requestError) {
       setError(requestError.message)
+    }
+  }
+
+  async function publishCatalogProduct(event, body) {
+    event.preventDefault()
+    const form = event.currentTarget
+    if (!selectedCatalogProduct) return
+    setBusy(true)
+    setError('')
+    setNotice('')
+    try {
+      await api(`/api/catalog/products/${selectedCatalogProduct.id}/publish`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      setNotice(`"${body.title}" foi adicionado à loja.`)
+      setSelectedCatalogProduct(null)
+      form.reset()
+      await loadData()
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -232,6 +292,84 @@ export default function App() {
                 </div>
               )}
 
+              {activeTab === 'dummyjson' && (
+                <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_360px]">
+                  <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+                    <div className="flex flex-wrap items-end justify-between gap-4">
+                      <SectionHeading title="Catálogo DummyJSON" subtitle={`${catalogProducts.length} produtos disponíveis para importar`} />
+                      <label className="block min-w-48 space-y-1.5">
+                        <span className="text-sm font-medium text-slate-700">Filtrar por categoria</span>
+                        <select
+                          className={inputClass}
+                          value={catalogCategory}
+                          onChange={(event) => {
+                            setCatalogCategory(event.target.value)
+                            setSelectedCatalogProduct(null)
+                          }}
+                        >
+                          <option value="">Todas as categorias</option>
+                          {catalogCategories.map((category) => <option key={category} value={category}>{formatCategory(category)}</option>)}
+                        </select>
+                      </label>
+                    </div>
+                    {catalogLoading ? (
+                      <div className="py-16 text-center text-sm text-slate-500">Carregando produtos e imagens...</div>
+                    ) : catalogProducts.length === 0 ? (
+                      <EmptyState text="Não há produtos nesta categoria." />
+                    ) : (
+                      <div className="mt-5 grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
+                        {catalogProducts.map((product) => {
+                          const image = product.images?.[0] || product.thumbnail
+                          const selected = selectedCatalogProduct?.id === product.id
+                          return (
+                            <article className={`overflow-hidden rounded-xl border transition ${selected ? 'border-indigo-400 ring-2 ring-indigo-100' : 'border-slate-200'}`} key={product.id}>
+                              {image ? (
+                                <img className="h-44 w-full bg-slate-100 object-cover" src={image} alt={product.title} loading="lazy" />
+                              ) : (
+                                <div className="grid h-44 place-items-center bg-slate-100 text-sm text-slate-400">Imagem indisponível</div>
+                              )}
+                              <div className="p-4">
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                  <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-medium text-indigo-700">{formatCategory(product.category)}</span>
+                                  {product.rating != null && <span className="text-xs text-amber-600">★ {product.rating}</span>}
+                                </div>
+                                <h2 className="font-semibold">{product.title}</h2>
+                                <p className="mt-1 min-h-5 text-xs text-slate-500">{product.brand || 'Produto DummyJSON'}</p>
+                                <p className="mt-2 line-clamp-2 min-h-10 text-sm text-slate-500">{product.description || 'Sem descrição.'}</p>
+                                <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3">
+                                  <span className="text-sm font-bold text-slate-800">{money(product.price)}</span>
+                                  <button
+                                    className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${selected ? 'bg-indigo-100 text-indigo-700' : 'bg-indigo-600 text-white hover:bg-indigo-700'}`}
+                                    onClick={() => setSelectedCatalogProduct(product)}
+                                  >
+                                    {selected ? 'Selecionado' : 'Adicionar à loja'}
+                                  </button>
+                                </div>
+                              </div>
+                            </article>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+                  {selectedCatalogProduct ? (
+                    <CatalogPublishForm
+                      key={selectedCatalogProduct.id}
+                      product={selectedCatalogProduct}
+                      sellers={sellers}
+                      busy={busy}
+                      onSubmit={publishCatalogProduct}
+                      onCancel={() => setSelectedCatalogProduct(null)}
+                    />
+                  ) : (
+                    <section className="rounded-2xl border border-dashed border-slate-300 bg-white p-6">
+                      <p className="font-semibold">Publique um produto na sua loja</p>
+                      <p className="mt-2 text-sm leading-6 text-slate-500">Escolha um produto do catálogo. Os dados e a imagem vêm preenchidos; depois você pode ajustar as informações, definir seu preço de venda e informar o estoque.</p>
+                    </section>
+                  )}
+                </div>
+              )}
+
               {activeTab === 'categories' && (
                 <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
                   <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
@@ -350,6 +488,13 @@ function EmptyState({ text }) {
   return <p className="mt-6 rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">{text}</p>
 }
 
+function formatCategory(category) {
+  return category
+    .split('-')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
 function FormCard({ title, subtitle, children, onSubmit }) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
@@ -394,6 +539,34 @@ function ProductForm({ sellers, externalProducts, busy, onSubmit }) {
       </div>
       {!sellers.length && <p className="text-xs text-amber-700">Cadastre primeiro um usuário com perfil vendedor.</p>}
       <SubmitButton busy={busy} label="Publicar produto" />
+    </FormCard>
+  )
+}
+
+function CatalogPublishForm({ product, sellers, busy, onSubmit, onCancel }) {
+  const image = product.images?.[0] || product.thumbnail || ''
+  return (
+    <FormCard title="Adicionar à loja" subtitle="Revise os dados e configure sua oferta" onSubmit={(event) => {
+      const form = new FormData(event.currentTarget)
+      onSubmit(event, {
+        sellerId: Number(form.get('sellerId')),
+        title: form.get('title'),
+        description: form.get('description'),
+        imageUrl: form.get('imageUrl') || null,
+        price: Number(form.get('price')),
+        stockQuantity: Number(form.get('stockQuantity')),
+      })
+    }}>
+      {image && <img className="h-40 w-full rounded-xl bg-slate-100 object-cover" src={image} alt={product.title} />}
+      <Field label="Vendedor"><select className={inputClass} name="sellerId" required disabled={!sellers.length} defaultValue={sellers[0]?.id || ''}><option value="">Selecione</option>{sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}</select></Field>
+      <Field label="Nome do produto"><input className={inputClass} name="title" defaultValue={product.title} maxLength="200" required /></Field>
+      <Field label="Descrição"><textarea className={inputClass} name="description" rows="3" defaultValue={product.description || ''} /></Field>
+      <Field label="URL da imagem"><input className={inputClass} name="imageUrl" type="url" defaultValue={image} /></Field>
+      <Field label="Seu preço de venda (R$)"><input className={inputClass} name="price" type="number" min="0" step="0.01" defaultValue={product.price} required /></Field>
+      <Field label="Quantidade em estoque"><input className={inputClass} name="stockQuantity" type="number" min="0" step="1" defaultValue="0" required /></Field>
+      {!sellers.length && <p className="text-xs text-amber-700">Cadastre primeiro um usuário com perfil vendedor.</p>}
+      <SubmitButton busy={busy} label="Publicar na minha loja" />
+      <button className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50" type="button" onClick={onCancel}>Voltar ao catálogo</button>
     </FormCard>
   )
 }

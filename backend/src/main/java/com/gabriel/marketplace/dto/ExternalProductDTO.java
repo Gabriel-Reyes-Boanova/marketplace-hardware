@@ -34,6 +34,15 @@ public final class ExternalProductDTO {
             OffsetDateTime createdAt
     ) {}
 
+    public record PublishCatalogProductRequest(
+            @NotNull @Positive Long sellerId,
+            @NotBlank @Size(max = 200) String title,
+            String description,
+            String imageUrl,
+            @NotNull @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal price,
+            @NotNull @Min(0) Integer stockQuantity
+    ) {}
+
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DummyJsonProductsResponse(
             List<DummyJsonProductResponse> products,
@@ -48,7 +57,11 @@ public final class ExternalProductDTO {
             String title,
             String description,
             String category,
+            String brand,
             BigDecimal price,
-            String thumbnail
+            String thumbnail,
+            List<String> images,
+            BigDecimal rating,
+            Integer stock
     ) {}
 }
