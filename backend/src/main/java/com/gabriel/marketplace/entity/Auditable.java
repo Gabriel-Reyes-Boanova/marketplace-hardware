@@ -5,24 +5,27 @@ import jakarta.persistence.EntityListeners;
 import jakarta.persistence.MappedSuperclass;
 import lombok.Getter;
 import lombok.Setter;
-import org.springframework.data.annotation.CreatedDate;
-import org.springframework.data.annotation.LastModifiedDate;
-import org.springframework.data.jpa.domain.support.AuditingEntityListener;
-
 import java.time.OffsetDateTime;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 
 @MappedSuperclass
-@EntityListeners(AuditingEntityListener.class)
-public abstract class Auditable {
-
-    @CreatedDate
-    @Column(name = "created_at", nullable = false, updatable = false)
-    @Getter
-    private OffsetDateTime createdAt;
-
-    @LastModifiedDate
+public abstract class Auditable extends CreatedAt {
     @Column(name = "updated_at")
     @Getter
     @Setter
     private OffsetDateTime updatedAt;
+
+    @PrePersist
+    protected void onCreate() {
+        setCreatedAt();
+        if (updatedAt == null) {
+            updatedAt = OffsetDateTime.now();
+        }
+    }
+
+    @PreUpdate
+    protected void onUpdate() {
+        updatedAt = OffsetDateTime.now();
+    }
 }

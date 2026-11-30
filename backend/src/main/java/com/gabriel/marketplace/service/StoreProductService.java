@@ -1,103 +1,100 @@
 package com.gabriel.marketplace.service;
 
-import com.gabriel.marketplace.dto.StoreProductsDTO;
+import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductRequest;
+import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductResponse;
 import com.gabriel.marketplace.entity.AppUser;
-import com.gabriel.marketplace.entity.Category;
 import com.gabriel.marketplace.entity.ExternalProduct;
+import com.gabriel.marketplace.entity.Role;
 import com.gabriel.marketplace.entity.StoreProduct;
-import com.gabriel.marketplace.exception.CategoryNotFindException;
-import com.gabriel.marketplace.exception.ProductNotFindException;
-import com.gabriel.marketplace.exception.UserExistsException;
+import com.gabriel.marketplace.exception.ResourceNotFoundException;
 import com.gabriel.marketplace.repository.AppUserRepository;
-import com.gabriel.marketplace.repository.CategoryRepository;
 import com.gabriel.marketplace.repository.ExternalProductRepository;
 import com.gabriel.marketplace.repository.StoreProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import com.gabriel.marketplace.dto.StoreProductsDTO.*;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class StoreProductService {
-
     private final StoreProductRepository repository;
-    private final CategoryRepository categoryRepository;
     private final AppUserRepository userRepository;
+    private final ExternalProductRepository externalProductRepository;
 
-    public void deleteByTitle(String title) {
-        if (!repository.existsByTitle(title)) {
-            throw new ProductNotFindException("Produto com titulo " + title + " não foi achado.");
-        }
-        repository.deleteByTitle(title);
+    @Transactional(readOnly = true)
+    public List<StoreProductResponse> findAll() {
+        return repository.findAllByActiveTrueOrderByCreatedAtDesc().stream().map(this::toResponse).toList();
     }
 
-    public List<StoreProductResponse> findAllProducts(){
-        return repository.findAll().stream().map(this::convertResponse).toList();
+    @Transactional(readOnly = true)
+    public List<StoreProductResponse> findBySeller(Long sellerId) {
+        return repository.findAllBySellerId(sellerId).stream().map(this::toResponse).toList();
     }
 
-    public List<StoreProductResponse> findAllProductsByCategory(String categoryTile) {
-        if(!repository.existsByCategory(categoryTile)){
-            throw new CategoryNotFindException("A categoria " + categoryTile + " nao existe");
-        }
-
-        return repository.findByCategory(categoryTile)
-                .stream()
-                .map(this::convertResponse)
-                .toList();
+    @Transactional(readOnly = true)
+    public StoreProductResponse findById(Long id) {
+        return toResponse(getProduct(id));
     }
 
-    public StoreProductResponse findProductByTitle(String title){
-        StoreProduct product = repository.findByTitle(title)
-                .orElseThrow( () ->
-                        new ProductNotFindException("Não existe produto com o titulo " + title));
-
-        return convertResponse(product);
-    }
-
-    public StoreProductResponse createProduct(StoreProductRequest request){
-        if(!categoryRepository.existsByTitle(request.category().getTitle())){
-            throw new CategoryNotFindException("A categoria " + request.category().getTitle() + " não existe");
-        }
-
-        if(!userRepository.existsByEmail(request.seller().getEmail())){
-            throw new UserExistsException("O usuario com o email " + request.seller().getEmail() + " não existe");
-        }
-
-        StoreProduct productSave = repository.save(convertResponse(request));
-
-        return convertResponse(productSave);
-    }
-
-    private StoreProductResponse convertResponse(StoreProduct product) {
-        return new StoreProductResponse(
-                product.getId(),
-                product.getTitle(),
-                product.getDescription(),
-                product.getCategory().getTitle(),
-                product.getPrice(),
-                product.getStockQuantity(),
-                product.getImageUrl(),
-                product.getSeller().getName(),
-                product.getSeller().getEmail(),
-                product.getActive()
-        );
-    }
-
-    private StoreProduct convertResponse(StoreProductRequest product){
-        return StoreProduct.builder()
-                .title(product.title())
-                .description(product.description())
-                .category(product.category())
-                .price(product.price())
-                .imageUrl(product.imageUrl())
-                .seller(product.seller())
-                .externalProduct(product.externalProduct())
-                .stockQuantity(product.quantity())
+    @Transactional
+    public StoreProductResponse create(StoreProductRequest request) {
+        StoreProduct product = StoreProduct.builder()
+                .seller(getSeller(request.sellerId()))
+                .externalProduct(getExternalProduct(request.externalProductId()))
+                .title(request.title().trim())
+                .description(request.description())
+                .imageUrl(request.imageUrl())
+                .price(request.price())
+                .stockQuantity(request.stockQuantity())
+                .active(true)
                 .build();
+        return toResponse(repository.save(product));
     }
 
+    @Transactional
+    public StoreProductResponse update(Long id, StoreProductRequest request) {
+        StoreProduct product = getProduct(id);
+        product.update(request.title().trim(), request.description(), request.imageUrl(),
+                request.price(), request.stockQuantity(), getSeller(request.sellerId()),
+                getExternalProduct(request.externalProductId()));
+        return toResponse(product);
+    }
+
+    @Transactional
+    public void deactivate(Long id) {
+        getProduct(id).deactivate();
+    }
+
+    private AppUser getSeller(Long id) {
+        AppUser seller = userRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Vendedor não encontrado: " + id));
+        if (!seller.isActive() || (seller.getRole() != Role.SELLER && seller.getRole() != Role.ADMIN)) {
+            throw new IllegalArgumentException("O usuário informado não é um vendedor ativo.");
+        }
+        return seller;
+    }
+
+    private ExternalProduct getExternalProduct(Long id) {
+        if (id == null) {
+            return null;
+        }
+        return externalProductRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Referência externa não encontrada: " + id));
+    }
+
+    private StoreProduct getProduct(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Produto não encontrado: " + id));
+    }
+
+    private StoreProductResponse toResponse(StoreProduct product) {
+        ExternalProduct external = product.getExternalProduct();
+        return new StoreProductResponse(product.getId(), product.getSeller().getId(),
+                product.getSeller().getName(), external == null ? null : external.getId(),
+                product.getTitle(), product.getDescription(), product.getImageUrl(),
+                product.getPrice(), product.getStockQuantity(), product.getActive(),
+                product.getCreatedAt(), product.getUpdatedAt());
+    }
 }

@@ -8,6 +8,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
+import java.util.Optional;
 
 public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, Long> {
     List<CustomerOrder> findAllByCustomerIdOrderByCreatedAtDesc(Long customerId);
@@ -15,5 +16,5 @@ public interface CustomerOrderRepository extends JpaRepository<CustomerOrder, Lo
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from CustomerOrder o where o.id = :id")
-    java.util.Optional<CustomerOrder> findByIdForUpdate(@Param("id") Long id);
+    Optional<CustomerOrder> findByIdForUpdate(@Param("id") Long id);
 }

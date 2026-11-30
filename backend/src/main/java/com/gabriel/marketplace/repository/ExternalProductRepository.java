@@ -1,16 +1,12 @@
 package com.gabriel.marketplace.repository;
 
-import com.gabriel.marketplace.entity.Category;
 import com.gabriel.marketplace.entity.ExternalProduct;
 import org.springframework.data.jpa.repository.JpaRepository;
-import org.springframework.stereotype.Repository;
 
-import java.util.List;
-import java.util.UUID;
+import java.util.Optional;
 
-@Repository
-public interface ExternalProductRepository extends JpaRepository<ExternalProduct, UUID> {
-
-    List<ExternalProduct> findByCategory(String categoryName);
+public interface ExternalProductRepository extends JpaRepository<ExternalProduct, Long> {
+    boolean existsByProviderIgnoreCaseAndExternalProductIdIgnoreCase(String provider, String externalProductId);
+    Optional<ExternalProduct> findFirstByProviderIgnoreCaseAndExternalProductIdIgnoreCase(
+            String provider, String externalProductId);
 }
-

@@ -9,7 +9,7 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 @RestController
-@RequestMapping("/external/products")
+@RequestMapping("/api/catalog/products")
 @RequiredArgsConstructor
 public class ExternalApiController {
 

@@ -2,56 +2,36 @@ package com.gabriel.marketplace.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.*;
-import org.hibernate.validator.constraints.URL;
 
 import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.UUID;
 
 public final class ExternalProductDTO {
-
     private ExternalProductDTO() {}
 
-    public record CreateExternalProductRequest(
-
-            @NotBlank(message = "O provedor é obrigatório")
-            @Size(max = 80)
-            String provider,
-
-            @NotBlank(message = "O id do produto externo é obrigatório")
-            @Size(max = 120)
-            String externalProductId,
-
-            @NotBlank(message = "O título é obrigatório")
-            @Size(max = 200)
-            String title,
-
-            @NotBlank(message = "A descrição é obrigatória")
+    public record ExternalProductRequest(
+            @NotBlank @Size(max = 80) String provider,
+            @NotBlank @Size(max = 120) String externalProductId,
+            @NotBlank @Size(max = 200) String title,
             String description,
-
-            @NotBlank(message = "A URL da imagem é obrigatória")
-            @URL(message = "A URL da imagem deve ser válida")
             String imageUrl,
-
-            @NotNull(message = "O preço é obrigatório")
-            @Positive(message = "O preço deve ser maior que zero")
-            @Digits(
-                    integer = 10,
-                    fraction = 2,
-                    message = "O preço deve ter no máximo 10 dígitos inteiros e 2 casas decimais"
-            )
-            BigDecimal sourcePrice
-
+            @DecimalMin("0.00") @Digits(integer = 10, fraction = 2) BigDecimal sourcePrice,
+            Long categoryId
     ) {}
 
-    public record CreateExternalProductResponse(
-            UUID id,
+    public record ExternalProductResponse(
+            Long id,
             String provider,
+            String externalProductId,
             String title,
-            String category,
             String description,
             String imageUrl,
-            BigDecimal sourcePrice
+            BigDecimal sourcePrice,
+            Long categoryId,
+            String categoryName,
+            OffsetDateTime lastSyncedAt,
+            OffsetDateTime createdAt
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)

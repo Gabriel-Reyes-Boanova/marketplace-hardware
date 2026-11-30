@@ -1,41 +1,29 @@
 package com.gabriel.marketplace.entity;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import org.hibernate.annotations.UpdateTimestamp;
+import lombok.*;
 
 import java.math.BigDecimal;
 import java.time.OffsetDateTime;
-import java.util.UUID;
-
 
 @Entity
-@Table(
-        name = "external_product",
-        uniqueConstraints = {
-                @UniqueConstraint(
-                        name = "uk_provider_external_product",
-                        columnNames = {"provider", "external_product_id"}
-                )
-        }
-)
+@Table(name = "external_product_reference", uniqueConstraints = @UniqueConstraint(
+        name = "uq_external_product",
+        columnNames = {"provider", "external_product_id"}
+))
 @Getter
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-public class ExternalProduct extends Auditable {
-
+public class ExternalProduct extends CreatedAt {
     @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    private UUID id;
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
 
     @Column(nullable = false, length = 80)
     private String provider;
 
-    @Column(nullable = false, length = 120, name = "external_product_id")
+    @Column(name = "external_product_id", nullable = false, length = 120)
     private String externalProductId;
 
     @Column(nullable = false, length = 200)
@@ -44,31 +32,28 @@ public class ExternalProduct extends Auditable {
     @Column(columnDefinition = "TEXT")
     private String description;
 
-    @Column(columnDefinition = "TEXT", name = "image_url")
+    @Column(name = "image_url", columnDefinition = "TEXT")
     private String imageUrl;
 
-    @Column(precision = 12, scale = 2, name = "source_price")
+    @Column(name = "source_price", precision = 12, scale = 2)
     private BigDecimal sourcePrice;
-
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(
-            name = "category_id",
-            nullable = false,
-            foreignKey = @ForeignKey(name = "fk_external_product_category")
-    )
-    private Category category;
 
     @Column(name = "last_synced_at")
     private OffsetDateTime lastSyncedAt;
 
-    public void setLastSyncedAt() {
-        this.lastSyncedAt = OffsetDateTime.now();
-    }
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "category_id")
+    private Category category;
 
-    public void setSourcePrice(BigDecimal price) {
-        if (price != null && price.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Preço inválido.");
-        }
-        this.sourcePrice = price;
+    public void update(String provider, String externalProductId, String title, String description,
+                       String imageUrl, BigDecimal sourcePrice, Category category) {
+        this.provider = provider;
+        this.externalProductId = externalProductId;
+        this.title = title;
+        this.description = description;
+        this.imageUrl = imageUrl;
+        this.sourcePrice = sourcePrice;
+        this.category = category;
+        this.lastSyncedAt = OffsetDateTime.now();
     }
 }
