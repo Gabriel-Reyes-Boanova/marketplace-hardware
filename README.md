@@ -1,6 +1,6 @@
 # Marketplace Full Stack
 
-Marketplace didático com Java 21, Spring Boot, React, PostgreSQL, Flyway e Docker.
+Marketplace didático com Java 21, Spring Boot, React, Tailwind CSS, PostgreSQL, Flyway e Docker.
 
 ## Estrutura
 
@@ -51,12 +51,19 @@ As credenciais locais do Compose estão no `docker-compose.yml` para facilitar o
 uso. Antes de publicar em um ambiente real, substitua-as por secrets/variáveis de ambiente
 e nunca versione credenciais reais.
 
-## Próximas etapas sugeridas
+## API REST
 
-1. Implementar entidades e repositórios.
-2. Implementar cadastro/login e autenticação JWT.
-3. Implementar autorização por ADMIN, SELLER e CUSTOMER.
-4. Criar integração com uma API pública de catálogo.
-5. Criar fluxo de importação de produto para a loja.
-6. Criar carrinho e compra simulada.
-7. Criar testes unitários e de integração.
+Os endpoints da aplicação usam o prefixo `/api`:
+
+- `/api/users`: usuários (senha armazenada com hash).
+- `/api/categories`: categorias.
+- `/api/external-products`: referências do catálogo externo.
+- `/api/products`: produtos publicados pelos vendedores.
+- `/api/orders`: pedidos, criação e transição de status.
+- `/api/order-items`: consulta dos itens dos pedidos.
+- `/api/catalog/products`: consulta ao catálogo público DummyJSON.
+- `/api/status`: status da API.
+
+O painel React permite cadastrar usuários, categorias e produtos, criar pedidos e atualizar
+seu status. Criar um pedido reserva o estoque; cancelar um pedido pendente ou confirmado
+devolve as unidades ao estoque.
