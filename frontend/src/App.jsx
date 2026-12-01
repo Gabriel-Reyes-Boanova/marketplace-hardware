@@ -9,15 +9,16 @@ const navigation = [
 ]
 
 async function api(path, options = {}) {
-  const method = options.method || 'GET'
+  const { responseType = 'json', ...fetchOptions } = options
+  const method = fetchOptions.method || 'GET'
   const headers = {
-    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-    ...options.headers,
+    ...(fetchOptions.body ? { 'Content-Type': 'application/json' } : {}),
+    ...fetchOptions.headers,
   }
   const token = localStorage.getItem('accessToken')
   if (token) headers.Authorization = `Bearer ${token}`
   const response = await fetch(path, {
-    ...options,
+    ...fetchOptions,
     method,
     headers,
   })
@@ -28,7 +29,7 @@ async function api(path, options = {}) {
     throw error
   }
   if (response.status === 204) return null
-  return response.json()
+  return responseType === 'blob' ? response.blob() : response.json()
 }
 
 const money = (amount) => new Intl.NumberFormat('pt-BR', {
@@ -57,6 +58,7 @@ export default function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [exportingProducts, setExportingProducts] = useState(false)
   const [editingProduct, setEditingProduct] = useState(null)
   const [editingUser, setEditingUser] = useState(null)
 
@@ -241,6 +243,28 @@ export default function App() {
     }
   }
 
+  async function exportProducts() {
+    setError('')
+    setNotice('')
+    setExportingProducts(true)
+    try {
+      const file = await api('/api/products/export', { responseType: 'blob' })
+      const fileUrl = URL.createObjectURL(file)
+      const link = document.createElement('a')
+      link.href = fileUrl
+      link.download = 'produtos.json'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(fileUrl)
+      setNotice('Exportação dos produtos concluída.')
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setExportingProducts(false)
+    }
+  }
+
   async function deactivateUser(id) {
     setError('')
     setNotice('')
@@ -308,11 +332,10 @@ export default function App() {
           <div className="w-full max-w-md">
             <a className="mb-12 flex items-center gap-3" href="/">
               <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-600 text-lg font-bold text-white">M</span>
-              <span className="text-lg font-bold tracking-tight">mercado<span className="text-indigo-600">.</span></span>
+              <span className="text-lg font-bold tracking-tight">marketPlace<span className="text-indigo-600">.</span></span>
             </a>
             <p className="text-sm font-semibold text-indigo-600">Bem-vindo de volta</p>
             <h1 className="mt-2 text-3xl font-bold tracking-tight">Entre na sua conta</h1>
-            <p className="mt-2 text-sm text-slate-500">Acesse sua loja e continue de onde parou.</p>
             {loginError && <p className="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{loginError}</p>}
             <form className="mt-8 space-y-5" onSubmit={login}>
               <Field label="E-mail"><input className={inputClass} name="email" type="email" autoComplete="username" placeholder="voce@email.com" required /></Field>
@@ -326,9 +349,8 @@ export default function App() {
         </section>
         <aside className="relative hidden flex-col justify-between overflow-hidden bg-slate-950 p-12 text-white lg:flex">
           <div className="absolute -right-32 -top-20 h-96 w-96 rounded-full bg-indigo-600/30 blur-3xl" />
-          <p className="relative text-sm font-semibold tracking-wide text-indigo-300">MARKETPLACE · GESTÃO SIMPLES</p>
           <div className="relative max-w-lg">
-            <h2 className="text-5xl font-bold leading-tight tracking-tight">Sua loja, seu ritmo.</h2>
+            <h2 className="text-5xl font-bold leading-tight tracking-tight">MARKETPLACE.</h2>
             <p className="mt-6 text-lg leading-8 text-slate-300">Acompanhe produtos e pedidos em um só lugar. Cada pessoa tem acesso às ferramentas certas para seu perfil.</p>
           </div>
           <p className="relative text-sm text-slate-500">Uma plataforma para vendedores, clientes e administradores.</p>
@@ -420,7 +442,18 @@ export default function App() {
                 <div className={`grid items-start gap-6 ${user.role === 'CUSTOMER' ? '' : 'xl:grid-cols-[minmax(0,1fr)_340px]'}`}>
                   <div className="space-y-6">
                     <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
-                      <SectionHeading title="Produtos dos vendedores" subtitle={`${products.length} produtos disponíveis`} />
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <SectionHeading title="Produtos dos vendedores" subtitle={`${products.length} produtos disponíveis`} />
+                        {user.role === 'ADMIN' && (
+                          <button
+                            className="rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60"
+                            onClick={exportProducts}
+                            disabled={exportingProducts}
+                          >
+                            {exportingProducts ? 'Exportando...' : 'Exportar produtos JSON'}
+                          </button>
+                        )}
+                      </div>
                       {products.length === 0 ? <EmptyState text="Ainda não há produtos publicados." /> : (
                         <div className="mt-5 grid gap-4 sm:grid-cols-2">
                           {products.map((product) => (
