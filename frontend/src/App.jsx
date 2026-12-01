@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 
 const navigation = [
   { id: 'products', label: 'Produtos' },
-  { id: 'dummyjson', label: 'Importar do DummyJSON' },
   { id: 'orders', label: 'Pedidos' },
   { id: 'categories', label: 'Categorias' },
   { id: 'external', label: 'Catálogo externo' },
@@ -10,16 +9,23 @@ const navigation = [
 ]
 
 async function api(path, options = {}) {
+  const method = options.method || 'GET'
+  const headers = {
+    ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+    ...options.headers,
+  }
+  const token = localStorage.getItem('accessToken')
+  if (token) headers.Authorization = `Bearer ${token}`
   const response = await fetch(path, {
     ...options,
-    headers: {
-      ...(options.body ? { 'Content-Type': 'application/json' } : {}),
-      ...options.headers,
-    },
+    method,
+    headers,
   })
   if (!response.ok) {
     const body = await response.json().catch(() => null)
-    throw new Error(body?.message || `Erro na API (${response.status})`)
+    const error = new Error(body?.message || `Erro na API (${response.status})`)
+    error.status = response.status
+    throw error
   }
   if (response.status === 204) return null
   return response.json()
@@ -32,7 +38,12 @@ const money = (amount) => new Intl.NumberFormat('pt-BR', {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('products')
+  const [user, setUser] = useState(null)
+  const [authChecking, setAuthChecking] = useState(true)
+  const [loginError, setLoginError] = useState('')
+  const [loginBusy, setLoginBusy] = useState(false)
   const [products, setProducts] = useState([])
+  const [myProducts, setMyProducts] = useState([])
   const [catalogProducts, setCatalogProducts] = useState([])
   const [catalogCategories, setCatalogCategories] = useState([])
   const [catalogCategory, setCatalogCategory] = useState('')
@@ -46,36 +57,67 @@ export default function App() {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState(false)
+  const [editingProduct, setEditingProduct] = useState(null)
+  const [editingUser, setEditingUser] = useState(null)
+
+  useEffect(() => {
+    let cancelled = false
+    api('/api/auth/me')
+      .then((authenticatedUser) => {
+        if (!cancelled) setUser(authenticatedUser)
+      })
+      .catch((requestError) => {
+        if (requestError.status === 401) localStorage.removeItem('accessToken')
+        if (!cancelled && requestError.status !== 401) setLoginError(requestError.message)
+      })
+      .finally(() => {
+        if (!cancelled) setAuthChecking(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const loadData = useCallback(async () => {
+    if (!user) return
     setLoading(true)
     setError('')
     try {
-      const [nextProducts, nextExternalProducts, nextCategories, nextUsers, nextOrders] = await Promise.all([
+      const isAdmin = user.role === 'ADMIN'
+      const isSeller = user.role === 'SELLER'
+      const requests = [
         api('/api/products'),
-        api('/api/external-products'),
         api('/api/categories'),
-        api('/api/users'),
         api('/api/orders'),
-      ])
+        isAdmin ? api('/api/users') : Promise.resolve([]),
+        isAdmin || isSeller ? api('/api/external-products') : Promise.resolve([]),
+        isSeller || isAdmin ? api('/api/products/mine') : Promise.resolve([]),
+      ]
+      const [nextProducts, nextCategories, nextOrders, nextUsers, nextExternalProducts, nextMyProducts] = await Promise.all(requests)
       setProducts(nextProducts)
-      setExternalProducts(nextExternalProducts)
       setCategories(nextCategories)
-      setUsers(nextUsers)
       setOrders(nextOrders)
+      setUsers(nextUsers)
+      setExternalProducts(nextExternalProducts)
+      setMyProducts(nextMyProducts)
     } catch (requestError) {
+      if (requestError.status === 401) {
+        localStorage.removeItem('accessToken')
+        setUser(null)
+        return
+      }
       setError(requestError.message)
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [user])
 
   useEffect(() => {
-    loadData()
+    if (user) loadData()
   }, [loadData])
 
   useEffect(() => {
-    if (activeTab !== 'dummyjson') return
+    if (activeTab !== 'dummyjson' || !user || !['SELLER', 'ADMIN'].includes(user.role)) return
 
     let cancelled = false
     async function loadCatalog() {
@@ -103,24 +145,72 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [activeTab, catalogCategory])
+  }, [activeTab, catalogCategory, user])
 
-  const sellers = useMemo(() => users.filter((user) => user.active && ['SELLER', 'ADMIN'].includes(user.role)), [users])
-  const customers = useMemo(() => users.filter((user) => user.active && user.role === 'CUSTOMER'), [users])
+  const sellers = useMemo(() => user?.role === 'ADMIN'
+    ? users.filter((person) => person.active && ['SELLER', 'ADMIN'].includes(person.role))
+    : user?.role === 'SELLER' ? [user] : [], [user, users])
+  const customers = useMemo(() => user?.role === 'ADMIN'
+    ? users.filter((person) => person.active && person.role === 'CUSTOMER')
+    : user?.role === 'CUSTOMER' ? [user] : [], [user, users])
 
-  async function submit(event, path, body, successMessage) {
+  async function login(event) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setLoginBusy(true)
+    setLoginError('')
+    try {
+      const { token, user: authenticatedUser } = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
+      })
+      localStorage.setItem('accessToken', token)
+      setUser(authenticatedUser)
+      setActiveTab('products')
+      setLoginError('')
+    } catch (requestError) {
+      setLoginError(requestError.message)
+    } finally {
+      setLoginBusy(false)
+    }
+  }
+
+  async function logout() {
+    try {
+      await api('/api/auth/logout', { method: 'POST' })
+      localStorage.removeItem('accessToken')
+      setUser(null)
+      setProducts([])
+      setMyProducts([])
+      setOrders([])
+      setUsers([])
+      setExternalProducts([])
+      setActiveTab('products')
+    } catch (requestError) {
+      if (requestError.status === 401) {
+        localStorage.removeItem('accessToken')
+        setUser(null)
+        return
+      }
+      setError(requestError.message)
+    }
+  }
+
+  async function submit(event, path, body, successMessage, method = 'POST') {
     event.preventDefault()
     const form = event.currentTarget
     setBusy(true)
     setError('')
     setNotice('')
     try {
-      await api(path, { method: 'POST', body: JSON.stringify(body) })
+      await api(path, { method, body: JSON.stringify(body) })
       setNotice(successMessage)
       form.reset()
       await loadData()
+      return true
     } catch (requestError) {
       setError(requestError.message)
+      return false
     } finally {
       setBusy(false)
     }
@@ -151,6 +241,18 @@ export default function App() {
     }
   }
 
+  async function deactivateUser(id) {
+    setError('')
+    setNotice('')
+    try {
+      await api(`/api/users/${id}`, { method: 'DELETE' })
+      setNotice('Usuário desativado.')
+      await loadData()
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
   async function publishCatalogProduct(event, body) {
     event.preventDefault()
     const form = event.currentTarget
@@ -161,7 +263,7 @@ export default function App() {
     try {
       await api(`/api/catalog/products/${selectedCatalogProduct.id}/publish`, {
         method: 'POST',
-        body: JSON.stringify(body),
+        body: JSON.stringify({ ...body, sellerId: user.role === 'ADMIN' ? body.sellerId : user.id }),
       })
       setNotice(`"${body.title}" foi adicionado à loja.`)
       setSelectedCatalogProduct(null)
@@ -174,7 +276,66 @@ export default function App() {
     }
   }
 
-  const currentLabel = navigation.find((item) => item.id === activeTab)?.label
+  const visibleNavigation = user?.role === 'ADMIN'
+    ? [
+      { id: 'products', label: 'Produtos' },
+      { id: 'dummyjson', label: 'Catálogo DummyJSON' },
+      { id: 'orders', label: 'Pedidos' },
+      { id: 'categories', label: 'Categorias' },
+      { id: 'external', label: 'Referências externas' },
+      { id: 'users', label: 'Usuários' },
+    ]
+    : user?.role === 'SELLER'
+      ? [
+        { id: 'products', label: 'Produtos e minha loja' },
+        { id: 'dummyjson', label: 'Catálogo DummyJSON' },
+        { id: 'orders', label: 'Pedidos da loja' },
+      ]
+      : [
+        { id: 'products', label: 'Produtos' },
+        { id: 'orders', label: 'Meus pedidos' },
+      ]
+  const currentLabel = visibleNavigation.find((item) => item.id === activeTab)?.label
+
+  if (authChecking) {
+    return <div className="grid min-h-screen place-items-center bg-slate-50 text-sm text-slate-500">Verificando sessão...</div>
+  }
+
+  if (!user) {
+    return (
+      <main className="grid min-h-screen bg-slate-50 lg:grid-cols-2">
+        <section className="flex items-center justify-center px-6 py-12">
+          <div className="w-full max-w-md">
+            <a className="mb-12 flex items-center gap-3" href="/">
+              <span className="grid h-10 w-10 place-items-center rounded-xl bg-indigo-600 text-lg font-bold text-white">M</span>
+              <span className="text-lg font-bold tracking-tight">mercado<span className="text-indigo-600">.</span></span>
+            </a>
+            <p className="text-sm font-semibold text-indigo-600">Bem-vindo de volta</p>
+            <h1 className="mt-2 text-3xl font-bold tracking-tight">Entre na sua conta</h1>
+            <p className="mt-2 text-sm text-slate-500">Acesse sua loja e continue de onde parou.</p>
+            {loginError && <p className="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{loginError}</p>}
+            <form className="mt-8 space-y-5" onSubmit={login}>
+              <Field label="E-mail"><input className={inputClass} name="email" type="email" autoComplete="username" placeholder="voce@email.com" required /></Field>
+              <Field label="Senha"><input className={inputClass} name="password" type="password" autoComplete="current-password" placeholder="Sua senha" required /></Field>
+              <button className="w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:opacity-60" disabled={loginBusy}>
+                {loginBusy ? 'Entrando...' : 'Entrar'}
+              </button>
+            </form>
+            <p className="mt-6 text-center text-xs text-slate-400">O acesso é criado pelo administrador da plataforma.</p>
+          </div>
+        </section>
+        <aside className="relative hidden flex-col justify-between overflow-hidden bg-slate-950 p-12 text-white lg:flex">
+          <div className="absolute -right-32 -top-20 h-96 w-96 rounded-full bg-indigo-600/30 blur-3xl" />
+          <p className="relative text-sm font-semibold tracking-wide text-indigo-300">MARKETPLACE · GESTÃO SIMPLES</p>
+          <div className="relative max-w-lg">
+            <h2 className="text-5xl font-bold leading-tight tracking-tight">Sua loja, seu ritmo.</h2>
+            <p className="mt-6 text-lg leading-8 text-slate-300">Acompanhe produtos e pedidos em um só lugar. Cada pessoa tem acesso às ferramentas certas para seu perfil.</p>
+          </div>
+          <p className="relative text-sm text-slate-500">Uma plataforma para vendedores, clientes e administradores.</p>
+        </aside>
+      </main>
+    )
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -185,7 +346,7 @@ export default function App() {
         </a>
         <p className="mb-3 px-3 text-xs font-semibold uppercase tracking-widest text-slate-400">Workspace</p>
         <nav className="space-y-1">
-          {navigation.map((item, index) => (
+          {visibleNavigation.map((item, index) => (
             <button
               className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-medium transition ${activeTab === item.id ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-900'}`}
               key={item.id}
@@ -196,10 +357,6 @@ export default function App() {
             </button>
           ))}
         </nav>
-        <div className="mt-auto rounded-2xl bg-slate-900 p-4 text-white">
-          <p className="text-sm font-semibold">Marketplace pronto</p>
-          <p className="mt-1 text-xs leading-5 text-slate-400">Gerencie seu catálogo e acompanhe os pedidos em um só lugar.</p>
-        </div>
       </aside>
 
       <main className="md:pl-64">
@@ -209,14 +366,15 @@ export default function App() {
             <span className="text-sm font-semibold">{currentLabel}</span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="hidden text-sm text-slate-500 sm:block">Visão geral da loja</span>
-            <span className="grid h-9 w-9 place-items-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">L</span>
+            <span className="hidden text-sm text-slate-500 sm:block">{user.name} · {roleLabel(user.role)}</span>
+            <span className="grid h-9 w-9 place-items-center rounded-full bg-indigo-100 text-sm font-bold text-indigo-700">{user.name?.charAt(0).toUpperCase()}</span>
+            <button className="rounded-lg px-3 py-2 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900" onClick={logout}>Sair</button>
           </div>
         </header>
 
         <div className="border-b border-slate-200 bg-white px-4 py-2 md:hidden">
           <nav className="flex gap-2 overflow-x-auto">
-            {navigation.map((item) => (
+            {visibleNavigation.map((item) => (
               <button
                 className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium ${activeTab === item.id ? 'bg-indigo-50 text-indigo-700' : 'text-slate-500'}`}
                 key={item.id}
@@ -250,8 +408,8 @@ export default function App() {
             <Metric label="Produtos ativos" value={products.length} detail="No catálogo" />
             <Metric label="Categorias" value={categories.length} detail="Organizando produtos" />
             <Metric label="Pedidos" value={orders.length} detail="Todos os status" />
-            <Metric label="Usuários" value={users.length} detail="Clientes e vendedores" />
-            <Metric label="Referências externas" value={externalProducts.length} detail="Catálogo importado" />
+            {user.role === 'ADMIN' && <Metric label="Usuários" value={users.length} detail="Clientes e vendedores" />}
+            {user.role === 'ADMIN' && <Metric label="Referências externas" value={externalProducts.length} detail="Catálogo importado" />}
           </section>
 
           {loading ? (
@@ -259,12 +417,13 @@ export default function App() {
           ) : (
             <>
               {activeTab === 'products' && (
-                <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
-                  <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
-                    <SectionHeading title="Catálogo" subtitle={`${products.length} produtos disponíveis`} />
-                    {products.length === 0 ? <EmptyState text="Ainda não há produtos publicados." /> : (
-                      <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                        {products.map((product) => (
+                <div className={`grid items-start gap-6 ${user.role === 'CUSTOMER' ? '' : 'xl:grid-cols-[minmax(0,1fr)_340px]'}`}>
+                  <div className="space-y-6">
+                    <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+                      <SectionHeading title="Produtos dos vendedores" subtitle={`${products.length} produtos disponíveis`} />
+                      {products.length === 0 ? <EmptyState text="Ainda não há produtos publicados." /> : (
+                        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                          {products.map((product) => (
                           <article className="overflow-hidden rounded-xl border border-slate-200" key={product.id}>
                             {product.imageUrl ? (
                               <img className="h-40 w-full bg-slate-100 object-cover" src={product.imageUrl} alt={product.title} />
@@ -279,16 +438,59 @@ export default function App() {
                               <p className="mt-2 line-clamp-2 min-h-10 text-sm text-slate-500">{product.description || 'Sem descrição.'}</p>
                               <div className="mt-4 flex items-center justify-between border-t border-slate-100 pt-3 text-xs text-slate-500">
                                 <span>Estoque: {product.stockQuantity}</span>
-                                <span>{product.sellerName}</span>
+                                <span>{product.sellerName}{product.active === false ? ' · Inativo' : ''}</span>
                               </div>
-                              <button className="mt-3 text-xs font-semibold text-rose-600 hover:text-rose-800" onClick={() => deactivateProduct(product.id)}>Desativar produto</button>
+                              {(user.role === 'ADMIN' || (user.role === 'SELLER' && product.sellerId === user.id)) && (
+                                <div className="mt-3 flex gap-4">
+                                  <button className="text-xs font-semibold text-indigo-600 hover:text-indigo-800" onClick={() => setEditingProduct(product)}>Editar</button>
+                                  {product.active && <button className="text-xs font-semibold text-rose-600 hover:text-rose-800" onClick={() => deactivateProduct(product.id)}>Desativar</button>}
+                                </div>
+                              )}
                             </div>
                           </article>
-                        ))}
-                      </div>
+                          ))}
+                        </div>
+                      )}
+                    </section>
+                    {user.role === 'SELLER' && (
+                      <section className="rounded-2xl border border-slate-200 bg-white p-5 md:p-6">
+                        <SectionHeading title="Minha loja" subtitle={`${myProducts.length} produtos, incluindo os inativos`} />
+                        {myProducts.length === 0 ? <EmptyState text="Sua loja ainda não tem produtos. Importe um item do catálogo DummyJSON ou cadastre um produto." /> : (
+                          <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                            {myProducts.map((product) => (
+                              <article className="flex items-center gap-4 rounded-xl border border-slate-200 p-3" key={product.id}>
+                                {product.imageUrl ? <img className="h-16 w-16 rounded-lg bg-slate-100 object-cover" src={product.imageUrl} alt={product.title} /> : <div className="h-16 w-16 rounded-lg bg-slate-100" />}
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-sm font-semibold">{product.title}</p>
+                                  <p className="mt-1 text-xs text-slate-500">{money(product.price)} · estoque {product.stockQuantity} · {product.active ? 'Ativo' : 'Inativo'}</p>
+                                  <button className="mt-2 text-xs font-semibold text-indigo-600" onClick={() => setEditingProduct(product)}>Editar produto</button>
+                                  {product.active && <button className="ml-4 text-xs font-semibold text-rose-600" onClick={() => deactivateProduct(product.id)}>Desativar</button>}
+                                </div>
+                              </article>
+                            ))}
+                          </div>
+                        )}
+                      </section>
                     )}
-                  </section>
-                  <ProductForm sellers={sellers} externalProducts={externalProducts} busy={busy} onSubmit={(event, body) => submit(event, '/api/products', body, 'Produto criado com sucesso.')} />
+                  </div>
+                  {(user.role === 'SELLER' || user.role === 'ADMIN') && (
+                    <ProductForm
+                      key={editingProduct?.id || 'new-product'}
+                      product={editingProduct}
+                      sellers={sellers}
+                      externalProducts={externalProducts}
+                      busy={busy}
+                      isAdmin={user.role === 'ADMIN'}
+                      onCancel={() => setEditingProduct(null)}
+                      onSubmit={(event, body) => submit(
+                        event,
+                        editingProduct ? `/api/products/${editingProduct.id}` : '/api/products',
+                        body,
+                        editingProduct ? 'Produto atualizado com sucesso.' : 'Produto criado com sucesso.',
+                        editingProduct ? 'PUT' : 'POST',
+                      ).then((saved) => { if (saved) setEditingProduct(null) })}
+                    />
+                  )}
                 </div>
               )}
 
@@ -385,7 +587,7 @@ export default function App() {
                       </div>
                     )}
                   </section>
-                  <CategoryForm busy={busy} onSubmit={(event, body) => submit(event, '/api/categories', body, 'Categoria criada com sucesso.')} />
+                  {user.role === 'ADMIN' && <CategoryForm busy={busy} onSubmit={(event, body) => submit(event, '/api/categories', body, 'Categoria criada com sucesso.')} />}
                 </div>
               )}
 
@@ -396,15 +598,38 @@ export default function App() {
                     {users.length === 0 ? <EmptyState text="Cadastre um vendedor e clientes para começar." /> : (
                       <div className="mt-5 overflow-x-auto">
                         <table className="w-full min-w-[500px] text-left text-sm">
-                          <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-3">Nome</th><th className="pb-3">E-mail</th><th className="pb-3">Perfil</th><th className="pb-3">Status</th></tr></thead>
+                          <thead className="text-xs uppercase tracking-wide text-slate-400"><tr><th className="pb-3">Nome</th><th className="pb-3">E-mail</th><th className="pb-3">Perfil</th><th className="pb-3">Status</th><th className="pb-3">Ações</th></tr></thead>
                           <tbody className="divide-y divide-slate-100">
-                            {users.map((user) => <tr key={user.id}><td className="py-3 font-medium">{user.name}</td><td className="py-3 text-slate-500">{user.email}</td><td className="py-3">{user.role}</td><td className="py-3">{user.active ? 'Ativo' : 'Inativo'}</td></tr>)}
+                            {users.map((person) => <tr key={person.id}>
+                              <td className="py-3 font-medium">{person.name}</td>
+                              <td className="py-3 text-slate-500">{person.email}</td>
+                              <td className="py-3">{roleLabel(person.role)}</td>
+                              <td className="py-3">{person.active ? 'Ativo' : 'Inativo'}</td>
+                              <td className="py-3">
+                                {person.id !== user.id && <>
+                                  <button className="mr-3 text-xs font-semibold text-indigo-600" onClick={() => setEditingUser(person)}>Editar</button>
+                                  {person.active && <button className="text-xs font-semibold text-rose-600" onClick={() => deactivateUser(person.id)}>Desativar</button>}
+                                </>}
+                              </td>
+                            </tr>)}
                           </tbody>
                         </table>
                       </div>
                     )}
                   </section>
-                  <UserForm busy={busy} onSubmit={(event, body) => submit(event, '/api/users', body, 'Usuário criado com sucesso.')} />
+                  <UserForm
+                    key={editingUser?.id || 'new-user'}
+                    user={editingUser}
+                    busy={busy}
+                    onCancel={() => setEditingUser(null)}
+                    onSubmit={(event, body) => submit(
+                      event,
+                      editingUser ? `/api/users/${editingUser.id}` : '/api/users',
+                      body,
+                      editingUser ? 'Usuário atualizado.' : 'Usuário criado com sucesso.',
+                      editingUser ? 'PUT' : 'POST',
+                    ).then((saved) => { if (saved) setEditingUser(null) })}
+                  />
                 </div>
               )}
 
@@ -449,18 +674,18 @@ export default function App() {
                             </ul>
                             <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                               <p className="text-sm text-slate-600">{order.items.length} item(ns) · <strong>{money(order.totalAmount)}</strong></p>
-                              <div className="flex gap-2">
+                              {(user.role === 'ADMIN' || user.role === 'SELLER') && <div className="flex gap-2">
                                 {order.status === 'PENDING' && <button className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-700" onClick={() => updateOrder(order.id, 'CONFIRMED')}>Confirmar</button>}
                                 {['PENDING', 'CONFIRMED'].includes(order.status) && <button className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50" onClick={() => updateOrder(order.id, 'CANCELLED')}>Cancelar</button>}
                                 {order.status === 'CONFIRMED' && <button className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-700" onClick={() => updateOrder(order.id, 'COMPLETED')}>Concluir</button>}
-                              </div>
+                              </div>}
                             </div>
                           </article>
                         ))}
                       </div>
                     )}
                   </section>
-                  <OrderForm products={products} customers={customers} busy={busy} onSubmit={(event, body) => submit(event, '/api/orders', body, 'Pedido criado com sucesso.')} />
+                  {(user.role === 'ADMIN' || user.role === 'CUSTOMER') && <OrderForm products={products} customers={customers} busy={busy} onSubmit={(event, body) => submit(event, '/api/orders', body, 'Pedido criado com sucesso.')} />}
                 </div>
               )}
             </>
@@ -489,10 +714,18 @@ function EmptyState({ text }) {
 }
 
 function formatCategory(category) {
-  return category
+  return (category || 'other')
     .split('-')
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ')
+}
+
+function roleLabel(role) {
+  return {
+    ADMIN: 'Administrador',
+    SELLER: 'Vendedor',
+    CUSTOMER: 'Cliente',
+  }[role] || role
 }
 
 function FormCard({ title, subtitle, children, onSubmit }) {
@@ -514,12 +747,12 @@ function SubmitButton({ busy, label }) {
   return <button className="w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-60" disabled={busy}>{busy ? 'Salvando...' : label}</button>
 }
 
-function ProductForm({ sellers, externalProducts, busy, onSubmit }) {
+function ProductForm({ product, sellers, externalProducts, busy, onSubmit, onCancel, isAdmin }) {
   return (
-    <FormCard title="Novo produto" subtitle="Publique um item no catálogo" onSubmit={(event) => {
+    <FormCard title={product ? 'Editar produto' : 'Novo produto'} subtitle={product ? 'Atualize os dados da sua oferta' : 'Publique um item no catálogo'} onSubmit={(event) => {
       const form = new FormData(event.currentTarget)
       onSubmit(event, {
-        sellerId: Number(form.get('sellerId')),
+        sellerId: form.get('sellerId') ? Number(form.get('sellerId')) : sellers[0]?.id,
         externalProductId: form.get('externalProductId') ? Number(form.get('externalProductId')) : null,
         title: form.get('title'),
         description: form.get('description'),
@@ -528,17 +761,19 @@ function ProductForm({ sellers, externalProducts, busy, onSubmit }) {
         stockQuantity: Number(form.get('stockQuantity')),
       })
     }}>
-      <Field label="Vendedor"><select className={inputClass} name="sellerId" required disabled={!sellers.length}><option value="">Selecione</option>{sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}</select></Field>
-      <Field label="Referência externa (opcional)"><select className={inputClass} name="externalProductId"><option value="">Nenhuma</option>{externalProducts.map((product) => <option key={product.id} value={product.id}>{product.title}</option>)}</select></Field>
-      <Field label="Nome do produto"><input className={inputClass} name="title" placeholder="Ex.: Teclado mecânico" required maxLength="200" /></Field>
-      <Field label="Descrição"><textarea className={inputClass} name="description" rows="3" placeholder="Detalhes do produto" /></Field>
-      <Field label="URL da imagem"><input className={inputClass} name="imageUrl" type="url" placeholder="https://" /></Field>
+      {isAdmin && <Field label="Vendedor"><select className={inputClass} name="sellerId" required disabled={!sellers.length} defaultValue={product?.sellerId || ''}><option value="">Selecione</option>{sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}</select></Field>}
+      {!isAdmin && sellers[0] && <input type="hidden" name="sellerId" value={sellers[0].id} />}
+      <Field label="Referência externa (opcional)"><select className={inputClass} name="externalProductId" defaultValue={product?.externalProductId || ''}><option value="">Nenhuma</option>{externalProducts.map((reference) => <option key={reference.id} value={reference.id}>{reference.title}</option>)}</select></Field>
+      <Field label="Nome do produto"><input className={inputClass} name="title" placeholder="Ex.: Teclado mecânico" defaultValue={product?.title || ''} required maxLength="200" /></Field>
+      <Field label="Descrição"><textarea className={inputClass} name="description" rows="3" placeholder="Detalhes do produto" defaultValue={product?.description || ''} /></Field>
+      <Field label="URL da imagem"><input className={inputClass} name="imageUrl" type="url" placeholder="https://" defaultValue={product?.imageUrl || ''} /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Preço (R$)"><input className={inputClass} name="price" type="number" min="0" step="0.01" required /></Field>
-        <Field label="Estoque"><input className={inputClass} name="stockQuantity" type="number" min="0" step="1" defaultValue="0" required /></Field>
+        <Field label="Preço (R$)"><input className={inputClass} name="price" type="number" min="0" step="0.01" defaultValue={product?.price ?? ''} required /></Field>
+        <Field label="Estoque"><input className={inputClass} name="stockQuantity" type="number" min="0" step="1" defaultValue={product?.stockQuantity ?? 0} required /></Field>
       </div>
       {!sellers.length && <p className="text-xs text-amber-700">Cadastre primeiro um usuário com perfil vendedor.</p>}
-      <SubmitButton busy={busy} label="Publicar produto" />
+      <SubmitButton busy={busy} label={product ? 'Salvar alterações' : 'Publicar produto'} />
+      {product && <button className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50" type="button" onClick={onCancel}>Cancelar edição</button>}
     </FormCard>
   )
 }
@@ -558,7 +793,8 @@ function CatalogPublishForm({ product, sellers, busy, onSubmit, onCancel }) {
       })
     }}>
       {image && <img className="h-40 w-full rounded-xl bg-slate-100 object-cover" src={image} alt={product.title} />}
-      <Field label="Vendedor"><select className={inputClass} name="sellerId" required disabled={!sellers.length} defaultValue={sellers[0]?.id || ''}><option value="">Selecione</option>{sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}</select></Field>
+      {sellers.length > 1 && <Field label="Vendedor"><select className={inputClass} name="sellerId" required defaultValue=""><option value="">Selecione</option>{sellers.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}</select></Field>}
+      {sellers.length === 1 && <input type="hidden" name="sellerId" value={sellers[0].id} />}
       <Field label="Nome do produto"><input className={inputClass} name="title" defaultValue={product.title} maxLength="200" required /></Field>
       <Field label="Descrição"><textarea className={inputClass} name="description" rows="3" defaultValue={product.description || ''} /></Field>
       <Field label="URL da imagem"><input className={inputClass} name="imageUrl" type="url" defaultValue={image} /></Field>
@@ -607,16 +843,17 @@ function CategoryForm({ busy, onSubmit }) {
   </FormCard>
 }
 
-function UserForm({ busy, onSubmit }) {
-  return <FormCard title="Novo usuário" subtitle="Crie um cliente ou vendedor" onSubmit={(event) => {
+function UserForm({ user, busy, onSubmit, onCancel }) {
+  return <FormCard title={user ? 'Editar usuário' : 'Novo usuário'} subtitle={user ? 'Atualize o perfil e a senha' : 'Crie um cliente ou vendedor'} onSubmit={(event) => {
     const form = new FormData(event.currentTarget)
     onSubmit(event, { name: form.get('name'), email: form.get('email'), password: form.get('password'), role: form.get('role') })
   }}>
-    <Field label="Nome"><input className={inputClass} name="name" placeholder="Nome completo" maxLength="120" required /></Field>
-    <Field label="E-mail"><input className={inputClass} name="email" type="email" placeholder="nome@email.com" maxLength="180" required /></Field>
+    <Field label="Nome"><input className={inputClass} name="name" placeholder="Nome completo" defaultValue={user?.name || ''} maxLength="120" required /></Field>
+    <Field label="E-mail"><input className={inputClass} name="email" type="email" placeholder="nome@email.com" defaultValue={user?.email || ''} maxLength="180" required /></Field>
     <Field label="Senha"><input className={inputClass} name="password" type="password" minLength="6" maxLength="72" required /></Field>
-    <Field label="Perfil"><select className={inputClass} name="role"><option value="SELLER">Vendedor</option><option value="CUSTOMER">Cliente</option><option value="ADMIN">Administrador</option></select></Field>
-    <SubmitButton busy={busy} label="Criar usuário" />
+    <Field label="Perfil"><select className={inputClass} name="role" defaultValue={user?.role || 'SELLER'}><option value="SELLER">Vendedor</option><option value="CUSTOMER">Cliente</option><option value="ADMIN">Administrador</option></select></Field>
+    <SubmitButton busy={busy} label={user ? 'Salvar usuário' : 'Criar usuário'} />
+    {user && <button className="w-full rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-50" type="button" onClick={onCancel}>Cancelar edição</button>}
   </FormCard>
 }
 

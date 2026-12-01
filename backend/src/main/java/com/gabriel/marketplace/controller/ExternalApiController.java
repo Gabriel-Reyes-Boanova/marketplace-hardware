@@ -3,12 +3,14 @@ package com.gabriel.marketplace.controller;
 import com.gabriel.marketplace.dto.ExternalProductDTO.DummyJsonProductResponse;
 import com.gabriel.marketplace.dto.ExternalProductDTO.PublishCatalogProductRequest;
 import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductResponse;
+import com.gabriel.marketplace.entity.AppUser;
 import com.gabriel.marketplace.service.CatalogPublishingService;
 import com.gabriel.marketplace.service.DummyJsonProductsService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
 import java.net.URI;
@@ -41,8 +43,12 @@ public class ExternalApiController {
     @PostMapping("/{id}/publish")
     public ResponseEntity<StoreProductResponse> publishProduct(
             @PathVariable Integer id,
-            @Valid @RequestBody PublishCatalogProductRequest request) {
-        StoreProductResponse product = publishingService.publish(id, request);
+            @Valid @RequestBody PublishCatalogProductRequest request,
+            @AuthenticationPrincipal AppUser user) {
+        if (user.getRole() == com.gabriel.marketplace.entity.Role.ADMIN && request.sellerId() == null) {
+            throw new IllegalArgumentException("Selecione o vendedor que receberá o produto.");
+        }
+        StoreProductResponse product = publishingService.publish(id, request, user);
         URI location = ServletUriComponentsBuilder.fromCurrentContextPath()
                 .path("/api/products/{productId}")
                 .buildAndExpand(product.id()).toUri();

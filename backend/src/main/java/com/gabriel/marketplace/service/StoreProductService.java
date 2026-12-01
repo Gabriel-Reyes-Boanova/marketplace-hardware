@@ -29,19 +29,30 @@ public class StoreProductService {
     }
 
     @Transactional(readOnly = true)
+    public List<StoreProductResponse> findAllIncludingInactive() {
+        return repository.findAll().stream().map(this::toResponse).toList();
+    }
+
+    @Transactional(readOnly = true)
     public List<StoreProductResponse> findBySeller(Long sellerId) {
         return repository.findAllBySellerId(sellerId).stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
-    public StoreProductResponse findById(Long id) {
-        return toResponse(getProduct(id));
+    public StoreProductResponse findById(Long id, AppUser currentUser) {
+        StoreProduct product = getProduct(id);
+        if (!product.getActive() && currentUser.getRole() != Role.ADMIN
+                && !product.getSeller().getId().equals(currentUser.getId())) {
+            throw new ResourceNotFoundException("Produto não encontrado: " + id);
+        }
+        return toResponse(product);
     }
 
     @Transactional
-    public StoreProductResponse create(StoreProductRequest request) {
+    public StoreProductResponse create(StoreProductRequest request, AppUser currentUser) {
+        Long sellerId = currentUser.getRole() == Role.ADMIN ? request.sellerId() : currentUser.getId();
         StoreProduct product = StoreProduct.builder()
-                .seller(getSeller(request.sellerId()))
+                .seller(getSeller(sellerId))
                 .externalProduct(getExternalProduct(request.externalProductId()))
                 .title(request.title().trim())
                 .description(request.description())
@@ -54,17 +65,21 @@ public class StoreProductService {
     }
 
     @Transactional
-    public StoreProductResponse update(Long id, StoreProductRequest request) {
+    public StoreProductResponse update(Long id, StoreProductRequest request, AppUser currentUser) {
         StoreProduct product = getProduct(id);
+        assertCanManage(product, currentUser);
+        Long sellerId = currentUser.getRole() == Role.ADMIN ? request.sellerId() : product.getSeller().getId();
         product.update(request.title().trim(), request.description(), request.imageUrl(),
-                request.price(), request.stockQuantity(), getSeller(request.sellerId()),
+                request.price(), request.stockQuantity(), getSeller(sellerId),
                 getExternalProduct(request.externalProductId()));
         return toResponse(product);
     }
 
     @Transactional
-    public void deactivate(Long id) {
-        getProduct(id).deactivate();
+    public void deactivate(Long id, AppUser currentUser) {
+        StoreProduct product = getProduct(id);
+        assertCanManage(product, currentUser);
+        product.deactivate();
     }
 
     private AppUser getSeller(Long id) {
@@ -87,6 +102,14 @@ public class StoreProductService {
     private StoreProduct getProduct(Long id) {
         return repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Produto não encontrado: " + id));
+    }
+
+    private void assertCanManage(StoreProduct product, AppUser currentUser) {
+        if (currentUser.getRole() != Role.ADMIN
+                && !product.getSeller().getId().equals(currentUser.getId())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Você só pode administrar os produtos da sua própria loja.");
+        }
     }
 
     private StoreProductResponse toResponse(StoreProduct product) {

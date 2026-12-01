@@ -9,6 +9,7 @@ import com.gabriel.marketplace.repository.StoreProductRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -22,18 +23,29 @@ public class CustomerOrderService {
     private final StoreProductRepository productRepository;
 
     @Transactional(readOnly = true)
-    public List<OrderResponse> findAll() {
-        return repository.findAll().stream().map(this::toResponse).toList();
+    public List<OrderResponse> findAll(AppUser currentUser) {
+        List<CustomerOrder> orders = switch (currentUser.getRole()) {
+            case ADMIN -> repository.findAll();
+            case SELLER -> repository.findAllBySellerIdOrderByCreatedAtDesc(currentUser.getId());
+            case CUSTOMER -> repository.findAllByCustomerIdOrderByCreatedAtDesc(currentUser.getId());
+        };
+        return orders.stream().map(this::toResponse).toList();
     }
 
     @Transactional(readOnly = true)
-    public OrderResponse findById(Long id) {
-        return toResponse(getOrder(id));
+    public OrderResponse findById(Long id, AppUser currentUser) {
+        CustomerOrder order = getOrder(id);
+        assertCanView(order, currentUser);
+        return toResponse(order);
     }
 
     @Transactional
-    public OrderResponse create(CreateOrderRequest request) {
-        AppUser customer = userRepository.findById(request.customerId())
+    public OrderResponse create(CreateOrderRequest request, AppUser currentUser) {
+        if (currentUser.getRole() != Role.CUSTOMER && currentUser.getRole() != Role.ADMIN) {
+            throw new AccessDeniedException("Apenas clientes podem criar pedidos.");
+        }
+        Long customerId = currentUser.getRole() == Role.ADMIN ? request.customerId() : currentUser.getId();
+        AppUser customer = userRepository.findById(customerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cliente não encontrado: " + request.customerId()));
         AppUser seller = userRepository.findById(request.sellerId())
                 .orElseThrow(() -> new ResourceNotFoundException("Vendedor não encontrado: " + request.sellerId()));
@@ -84,9 +96,14 @@ public class CustomerOrderService {
     }
 
     @Transactional
-    public OrderResponse updateStatus(Long id, OrderStatus nextStatus) {
+    public OrderResponse updateStatus(Long id, OrderStatus nextStatus, AppUser currentUser) {
         CustomerOrder order = repository.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + id));
+        if (currentUser.getRole() != Role.ADMIN
+                && (currentUser.getRole() != Role.SELLER
+                || !order.getSeller().getId().equals(currentUser.getId()))) {
+            throw new AccessDeniedException("Você não pode atualizar este pedido.");
+        }
         OrderStatus current = order.getStatus();
         boolean validTransition = (current == OrderStatus.PENDING
                 && (nextStatus == OrderStatus.CONFIRMED || nextStatus == OrderStatus.CANCELLED))
@@ -110,6 +127,17 @@ public class CustomerOrderService {
     private CustomerOrder getOrder(Long id) {
         return repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Pedido não encontrado: " + id));
+    }
+
+    private void assertCanView(CustomerOrder order, AppUser currentUser) {
+        boolean allowed = currentUser.getRole() == Role.ADMIN
+                || (currentUser.getRole() == Role.SELLER
+                && order.getSeller().getId().equals(currentUser.getId()))
+                || (currentUser.getRole() == Role.CUSTOMER
+                && order.getCustomer().getId().equals(currentUser.getId()));
+        if (!allowed) {
+            throw new AccessDeniedException("Você não pode visualizar este pedido.");
+        }
     }
 
     private OrderResponse toResponse(CustomerOrder order) {
