@@ -14,12 +14,8 @@ async function api(path, options = {}) {
     ...(options.body ? { 'Content-Type': 'application/json' } : {}),
     ...options.headers,
   }
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) {
-    const csrfResponse = await fetch('/api/auth/csrf')
-    if (!csrfResponse.ok) throw new Error('Não foi possível iniciar uma sessão segura.')
-    const { token } = await csrfResponse.json()
-    headers['X-XSRF-TOKEN'] = token
-  }
+  const token = localStorage.getItem('accessToken')
+  if (token) headers.Authorization = `Bearer ${token}`
   const response = await fetch(path, {
     ...options,
     method,
@@ -67,10 +63,11 @@ export default function App() {
   useEffect(() => {
     let cancelled = false
     api('/api/auth/me')
-      .then((sessionUser) => {
-        if (!cancelled) setUser(sessionUser)
+      .then((authenticatedUser) => {
+        if (!cancelled) setUser(authenticatedUser)
       })
       .catch((requestError) => {
+        if (requestError.status === 401) localStorage.removeItem('accessToken')
         if (!cancelled && requestError.status !== 401) setLoginError(requestError.message)
       })
       .finally(() => {
@@ -105,6 +102,7 @@ export default function App() {
       setMyProducts(nextMyProducts)
     } catch (requestError) {
       if (requestError.status === 401) {
+        localStorage.removeItem('accessToken')
         setUser(null)
         return
       }
@@ -162,11 +160,12 @@ export default function App() {
     setLoginBusy(true)
     setLoginError('')
     try {
-      const sessionUser = await api('/api/auth/login', {
+      const { token, user: authenticatedUser } = await api('/api/auth/login', {
         method: 'POST',
         body: JSON.stringify({ email: form.get('email'), password: form.get('password') }),
       })
-      setUser(sessionUser)
+      localStorage.setItem('accessToken', token)
+      setUser(authenticatedUser)
       setActiveTab('products')
       setLoginError('')
     } catch (requestError) {
@@ -179,6 +178,7 @@ export default function App() {
   async function logout() {
     try {
       await api('/api/auth/logout', { method: 'POST' })
+      localStorage.removeItem('accessToken')
       setUser(null)
       setProducts([])
       setMyProducts([])
@@ -187,6 +187,11 @@ export default function App() {
       setExternalProducts([])
       setActiveTab('products')
     } catch (requestError) {
+      if (requestError.status === 401) {
+        localStorage.removeItem('accessToken')
+        setUser(null)
+        return
+      }
       setError(requestError.message)
     }
   }

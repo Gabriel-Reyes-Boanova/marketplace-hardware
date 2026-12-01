@@ -56,16 +56,16 @@ configurado. No primeiro acesso local, use `admin@marketplace.local` e
 `ChangeThisAdminPassword123!`. Altere essas credenciais antes de usar em qualquer ambiente
 compartilhado; também podem ser definidas em `.env` com `BOOTSTRAP_ADMIN_NAME`,
 `BOOTSTRAP_ADMIN_EMAIL` e `BOOTSTRAP_ADMIN_PASSWORD`. A senha deve ter ao menos 12 caracteres.
-Copie `.env.example` para `.env` e personalize os valores. Em produção com HTTPS, defina também
-`SESSION_COOKIE_SECURE=true`. Para executar o backend fora do Compose, configure essas variáveis
-no ambiente.
+Em produção, configure `JWT_SECRET` com uma chave aleatória de pelo menos 32 caracteres; o valor
+padrão do Compose é apenas para desenvolvimento. Para executar o backend fora do Compose,
+configure essas variáveis no ambiente.
 
 ## API REST
 
 Os endpoints da aplicação usam o prefixo `/api`:
 
 - `/api/users`: usuários (senha armazenada com hash).
-- `/api/auth/login`, `/api/auth/me` e `/api/auth/logout`: autenticação por sessão.
+- `/api/auth/login`, `/api/auth/me` e `/api/auth/logout`: autenticação stateless por JWT Bearer.
 - `/api/categories`: categorias.
 - `/api/external-products`: referências do catálogo externo.
 - `/api/products`: produtos publicados pelos vendedores.
@@ -76,8 +76,11 @@ Os endpoints da aplicação usam o prefixo `/api`:
 - `POST /api/catalog/products/{id}/publish`: importa um produto do catálogo e publica na loja.
 - `/api/status`: status da API.
 
-O acesso é protegido por sessão e token CSRF. Somente administradores podem cadastrar e
-administrar usuários. Clientes consultam produtos e seus pedidos; vendedores consultam o
+O login retorna um JWT com validade de uma hora; o frontend o envia como `Authorization: Bearer`
+e o mantém no `localStorage`. O logout remove o token do navegador; tokens já emitidos continuam
+válidos até expirarem. O backend não mantém sessões nem exige token CSRF para esses endpoints.
+Somente administradores podem cadastrar e administrar usuários. Clientes consultam produtos e
+seus pedidos; vendedores consultam o
 catálogo público e o DummyJSON e administram apenas os produtos da própria loja; administradores
 podem gerenciar usuários e consultar todas as áreas. Criar um pedido reserva o estoque;
 cancelar um pedido pendente ou confirmado devolve as unidades ao estoque.

@@ -12,5 +12,7 @@ public final class AuthDTO {
             @NotBlank String password
     ) {}
 
-    public record SessionUser(Long id, String name, String email, Role role) {}
+    public record AuthUser(Long id, String name, String email, Role role) {}
+
+    public record LoginResponse(String token, AuthUser user) {}
 }
