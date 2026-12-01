@@ -3,6 +3,7 @@ package com.gabriel.marketplace.service;
 import com.gabriel.marketplace.dto.ExternalProductDTO.DummyJsonProductResponse;
 import com.gabriel.marketplace.dto.ExternalProductDTO.PublishCatalogProductRequest;
 import com.gabriel.marketplace.dto.StoreProductsDTO.StoreProductResponse;
+import com.gabriel.marketplace.entity.AppUser;
 import com.gabriel.marketplace.entity.*;
 import com.gabriel.marketplace.exception.ResourceNotFoundException;
 import com.gabriel.marketplace.repository.AppUserRepository;
@@ -27,9 +28,11 @@ public class CatalogPublishingService {
     private final StoreProductRepository storeProductRepository;
 
     @Transactional
-    public StoreProductResponse publish(Integer catalogProductId, PublishCatalogProductRequest request) {
+    public StoreProductResponse publish(Integer catalogProductId, PublishCatalogProductRequest request,
+                                        AppUser currentUser) {
         DummyJsonProductResponse source = catalogService.findById(catalogProductId);
-        AppUser seller = userRepository.findById(request.sellerId())
+        Long sellerId = currentUser.getRole() == Role.ADMIN ? request.sellerId() : currentUser.getId();
+        AppUser seller = userRepository.findById(sellerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Vendedor não encontrado: " + request.sellerId()));
 
         if (!seller.isActive() || (seller.getRole() != Role.SELLER && seller.getRole() != Role.ADMIN)) {
