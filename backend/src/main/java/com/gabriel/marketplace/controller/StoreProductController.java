@@ -7,6 +7,9 @@ import com.gabriel.marketplace.entity.Role;
 import com.gabriel.marketplace.service.StoreProductService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,6 +27,15 @@ public class StoreProductController {
     @GetMapping
     public List<StoreProductResponse> findAll(@AuthenticationPrincipal AppUser user) {
         return user.getRole() == Role.ADMIN ? service.findAllIncludingInactive() : service.findAll();
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<List<StoreProductResponse>> exportAll() {
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename("produtos.json").build().toString())
+                .body(service.findAllIncludingInactive());
     }
 
     @GetMapping("/mine")

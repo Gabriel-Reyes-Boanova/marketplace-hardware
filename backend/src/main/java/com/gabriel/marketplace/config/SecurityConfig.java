@@ -101,6 +101,7 @@ public class SecurityConfig {
                         .requestMatchers("/actuator/health", "/api/auth/login").permitAll()
                         .requestMatchers("/api/auth/**").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/order-items/**").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/products/export").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/products/mine").hasAnyRole("SELLER", "ADMIN")
                         .requestMatchers(HttpMethod.GET, "/api/products/**", "/api/categories/**",
                                 "/api/external-products/**", "/api/orders/**").authenticated()
