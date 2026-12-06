@@ -8,6 +8,7 @@ import lombok.Setter;
 import java.time.OffsetDateTime;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
+import org.hibernate.validator.constraints.br.CPF;
 
 @MappedSuperclass
 public abstract class Auditable extends CreatedAt {
