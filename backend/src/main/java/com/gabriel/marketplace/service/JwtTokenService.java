@@ -26,6 +26,7 @@ public class JwtTokenService {
                 .expiresAt(now.plus(1, ChronoUnit.HOURS))
                 .subject(user.getId().toString())
                 .build();
+
         return jwtEncoder.encode(JwtEncoderParameters.from(
                 org.springframework.security.oauth2.jwt.JwsHeader.with(MacAlgorithm.HS256).build(),
                 claims)).getTokenValue();

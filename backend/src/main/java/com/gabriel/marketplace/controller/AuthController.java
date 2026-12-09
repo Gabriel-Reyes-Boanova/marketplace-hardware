@@ -28,12 +28,17 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
         try {
+
             Authentication authentication = authenticationManager.authenticate(
                     UsernamePasswordAuthenticationToken.unauthenticated(
                             request.email().trim().toLowerCase(), request.password()));
+
             AppUser user = (AppUser) authentication.getPrincipal();
+
             return ResponseEntity.ok(new LoginResponse(jwtTokenService.createToken(user), toAuthUser(user)));
+
         } catch (BadCredentialsException | AccountStatusException exception) {
+
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("message", "E-mail ou senha inválidos."));
         }

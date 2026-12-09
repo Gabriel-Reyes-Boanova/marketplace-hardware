@@ -25,17 +25,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, @NonNull HttpServletResponse response,
                                     @NonNull FilterChain filterChain) throws ServletException, IOException {
+
         String authorization = request.getHeader("Authorization");
+
         if (authorization != null && authorization.startsWith("Bearer ")) {
+
             try {
                 Jwt jwt = jwtDecoder.decode(authorization.substring(7));
                 Long userId = Long.valueOf(jwt.getSubject());
                 AppUser user = userRepository.findById(userId).orElse(null);
+
                 if (user != null && user.isActive()) {
+
                     var authentication = UsernamePasswordAuthenticationToken.authenticated(
                             user, null, user.getAuthorities());
                     SecurityContextHolder.getContext().setAuthentication(authentication);
                 }
+
             } catch (JwtException | IllegalArgumentException ignored) {
                 SecurityContextHolder.clearContext();
             }
